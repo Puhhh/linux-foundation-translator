@@ -1,0 +1,92 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { readFileSync } = require('node:fs');
+const { join } = require('node:path');
+const { webcrypto } = require('node:crypto');
+const vm = require('node:vm');
+
+// White-box unit tests: run actual initialization and helpers, stopping
+// before DOM / messaging setup. No real Translator API or IndexedDB needed.
+const source = readFileSync(join(__dirname, '..', 'linux-foundation-translator.user.js'), 'utf8');
+function helpers(model = async text => text) {
+  const boundary = source.indexOf('  function descendant(');
+  assert.ok(boundary > 0, 'helper boundary missing');
+  const window = {};
+  window.top = window;
+  const ctx = vm.createContext({
+    window, location: { origin: 'https://training.linuxfoundation.org', hostname: 'training.linuxfoundation.org' },
+    URL, crypto: webcrypto, TextEncoder, performance,
+    localStorage: { getItem: () => null, setItem: () => {} },
+    model, console,
+  });
+  vm.runInContext(source.slice(0, boundary) + `
+    let translator = { translate: model };
+    const cache = new Map();
+    settings.persistent = false;
+    window.helpers = {
+      isLF, validPairs, validCustom, joinGroup, splitGroup, protect,
+      glossaryTranslate, cachedTranslate, cacheKey,
+      setGlossary: entries => { custom.glossary = validPairs(entries, true); },
+      setCorrections: entries => { custom.corrections = validPairs(entries); }
+    };
+  })();`, ctx, { filename: 'userscript-helpers.vm.js' });
+  return window.helpers;
+}
+
+test('userscript metadata version and scope', () => {
+  const pkg = JSON.parse(readFileSync(join(__dirname, '..', 'package.json'), 'utf8'));
+  assert.match(source, /\/\/ @version\s+0\.5\.4\b/);
+  assert.equal(source.match(/\/\/ @version\s+(\S+)/)[1], pkg.version);
+  assert.match(source, /\/\/ @grant\s+none/);
+  const h = helpers();
+  assert.equal(h.isLF('training.linuxfoundation.org'), true);
+  assert.equal(h.isLF('linuxfoundation.org.example.com'), false);
+});
+
+test('group markers round trip and reject damaged markers', () => {
+  const h = helpers();
+  const group = h.joinGroup(['Hello', 'world', 'again']);
+  assert.deepEqual(Array.from(h.splitGroup(group, 3)), ['Hello', 'world', 'again']);
+  assert.equal(h.splitGroup(group.replace('LFXS001Z', 'broken'), 3), null);
+});
+
+test('glossary protects tool names and custom replacements', async () => {
+  const h = helpers();
+  assert.equal(await h.glossaryTranslate('Scrutineer'), 'Scrutineer');
+  assert.equal(await h.glossaryTranslate('OSS-CRS'), 'OSS-CRS');
+  h.setGlossary([['AI agent', 'ИИ-агент']]);
+  assert.equal(await h.glossaryTranslate('AI agent'), 'ИИ-агент');
+  assert.equal(await h.glossaryTranslate('Use Kubernetes'), 'Use Kubernetes');
+});
+
+test('glossary fallback preserves terms when model damages tokens', async () => {
+  const h = helpers(async text => text.replace(/ZXQ[A-F0-9]{8}T\d+QXZ/g, 'BROKEN'));
+  assert.equal(await h.glossaryTranslate('Use Kubernetes'), 'Use Kubernetes');
+});
+
+test('validates custom data and rejects invalid entries', () => {
+  const h = helpers();
+  assert.throws(() => h.validPairs([['', 'value']]), /Недопустимая/);
+  assert.throws(() => h.validPairs([['word', 123]]), /Некорректная/);
+  assert.equal(h.validCustom({ position: { x: -5, y: 7 } }).position.x, 0);
+});
+
+test('manual correction overrides model and cached result', async () => {
+  let calls = 0;
+  const h = helpers(async text => { calls++; return `RU: ${text}`; });
+  assert.equal(await h.cachedTranslate('Hello there'), 'RU: Hello there');
+  assert.equal(await h.cachedTranslate('Hello there'), 'RU: Hello there');
+  assert.equal(calls, 1);
+  h.setCorrections([['Hello there', 'Привет']]);
+  assert.equal(await h.cachedTranslate('Hello there'), 'Привет');
+  assert.equal(calls, 1);
+});
+
+test('cache key is deterministic and includes glossary configuration', async () => {
+  const h = helpers();
+  const key = await h.cacheKey('Hello', true);
+  assert.match(key, /^[a-f0-9]{64}$/);
+  assert.equal(await h.cacheKey('Hello', true), key);
+  assert.notEqual(await h.cacheKey('Hello', false), key);
+  assert.notEqual(await h.cacheKey('Hello', true, 'custom'), key);
+});
