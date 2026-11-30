@@ -2,6 +2,30 @@
 
 Release history reconstructed from the local project versions. No publication dates or GitHub tags are implied.
 
+## [0.7.0]
+- Default to on-demand translation, with independent opt-in automatic startup and dynamic translation.
+- Migrate previous settings while resetting automatic startup and dynamic mode to off; preserve the glossary, corrections, and cache.
+- Add a dedicated new-content button; skip unchanged translations and hidden text.
+- Avoid creating mutation observers or iframe load watchers in manual mode; release temporary root tracking after completion.
+- Coordinate frame completion and release the Translator instance after queues drain, with a one-shot 30-second fallback for unresponsive frames.
+- Serialize model calls with a 75 ms gap, batch persistent cache writes, and avoid repeated layout ranking.
+- Remove blur and button animations. Keep original restoration and manual corrections.
+- Add mode migration, queue and worker regression tests; local mocked Chromium smoke test. Real SCORM and resource measurements remain unverified.
+
+## [0.6.1]
+- Remove original-text hover tooltips, the document-wide pointer handlers and the corresponding setting from the frame protocol.
+- Preserve the original-text button, bilingual mode, Alt+click corrections, panel dragging and existing storage keys. Legacy hover preferences are ignored.
+- Preserve event-driven translation and the existing model idle timeout. Add regression tests for removed functionality.
+
+## [0.6.0]
+- Replace periodic full-DOM discovery with an initial scan and mutation-driven queue of new/changed text nodes.
+- Ignore the translator’s own text mutations; process iframe load events and bounded initial SCORM handshakes instead of periodic heartbeats.
+- Pause new translation batches while the tab is hidden; already-started operations may finish.
+- Release the local Translator instance after 60 seconds without model calls; recreate it lazily on cache misses.
+- Add manual page recheck and synchronize switch visuals after backup import.
+- Keep existing settings, glossary, correction and cache storage identifiers.
+- Browser smoke test uses a mock Translator API; real cross-origin SCORM and energy savings still require verification.
+
 ## [0.5.4]
 - Wrapped conditional and loop bodies in braces (`curly`).
 - Removed assignment-returning arrow handler (`no-return-assign`).

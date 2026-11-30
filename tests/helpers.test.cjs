@@ -8,23 +8,27 @@ const vm = require('node:vm');
 // White-box unit tests: run actual initialization and helpers, stopping
 // before DOM / messaging setup. No real Translator API or IndexedDB needed.
 const source = readFileSync(join(__dirname, '..', 'linux-foundation-translator.user.js'), 'utf8');
-function helpers(model = async text => text) {
+function helpers(model = async text => text, stored = {}, legacy = false) {
   const boundary = source.indexOf('  function descendant(');
   assert.ok(boundary > 0, 'helper boundary missing');
   const window = {};
   window.top = window;
   const ctx = vm.createContext({
     window, location: { origin: 'https://training.linuxfoundation.org', hostname: 'training.linuxfoundation.org' },
-    URL, crypto: webcrypto, TextEncoder, performance,
-    localStorage: { getItem: () => null, setItem: () => {} },
+    URL, crypto: webcrypto, TextEncoder, performance, clearTimeout, setTimeout,
+    localStorage: { getItem: key => legacy && key==='lf-auto-translator-v7-settings' ? null : JSON.stringify(stored), setItem: () => {} },
     model, console,
   });
   vm.runInContext(source.slice(0, boundary) + `
     let translator = { translate: model };
+    let active = true, epoch=1, modelUsers = 0, frameIdleTimer;
+    const acquireModel = async () => translator;
+    const armModelIdle = () => {};
     const cache = new Map();
     settings.persistent = false;
     window.helpers = {
       isLF, validPairs, validCustom, joinGroup, splitGroup, protect,
+      settings,
       glossaryTranslate, cachedTranslate, cacheKey,
       setGlossary: entries => { custom.glossary = validPairs(entries, true); },
       setCorrections: entries => { custom.corrections = validPairs(entries); }
@@ -35,7 +39,7 @@ function helpers(model = async text => text) {
 
 test('userscript metadata version and scope', () => {
   const pkg = JSON.parse(readFileSync(join(__dirname, '..', 'package.json'), 'utf8'));
-  assert.match(source, /\/\/ @version\s+0\.5\.4\b/);
+  assert.match(source, /\/\/ @version\s+0\.7\.0\b/);
   assert.equal(source.match(/\/\/ @version\s+(\S+)/)[1], pkg.version);
   assert.match(source, /\/\/ @grant\s+none/);
   const h = helpers();
@@ -89,4 +93,25 @@ test('cache key is deterministic and includes glossary configuration', async () 
   assert.equal(await h.cacheKey('Hello', true), key);
   assert.notEqual(await h.cacheKey('Hello', false), key);
   assert.notEqual(await h.cacheKey('Hello', true, 'custom'), key);
+});
+
+test('legacy hover setting is ignored while other settings remain',()=>{
+  const h=helpers(async text=>text,{hover:true,auto:false,bilingual:true});
+  assert.equal(Object.hasOwn(h.settings,'hover'),false);
+  assert.equal(h.settings.auto,false);
+  assert.equal(h.settings.bilingual,true);
+});
+
+
+test('manual mode is default and legacy automatic settings migrate safely',()=>{
+  const h=helpers();assert.equal(h.settings.auto,false);assert.equal(h.settings.dynamic,false);
+  const migrated=helpers(async t=>t,{auto:true,dynamic:true,bilingual:true,persistent:false},true);
+  assert.equal(migrated.settings.auto,false);assert.equal(migrated.settings.dynamic,false);
+  assert.equal(migrated.settings.bilingual,true);assert.equal(migrated.settings.persistent,false);
+  const selected=helpers(async t=>t,{auto:true,dynamic:true});assert.equal(selected.settings.auto,true);assert.equal(selected.settings.dynamic,true);
+});
+test('parallel requests are serialized at the model',async()=>{
+  let busy=0,peak=0;const h=helpers(async t=>{busy++;peak=Math.max(peak,busy);await new Promise(r=>setTimeout(r,5));busy--;return 'RU '+t;});
+  await Promise.all(['One phrase','Another phrase','Third phrase'].map(t=>h.cachedTranslate(t)));
+  assert.equal(peak,1);
 });
