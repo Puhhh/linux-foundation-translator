@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Linux Foundation Auto Translator
 // @namespace    local.lf.translator
-// @version      0.7.0
-// @description  Local EN -> RU, SCORM, contextual translation, custom glossary and backup
+// @version      0.8.2
+// @description  Local EN -> RU, SCORM, contextual translation, custom glossary, backup and local read-aloud
 // @match        https://linuxfoundation.org/*
 // @match        https://*.linuxfoundation.org/*
 // @match        https://*/scormcontent/*
@@ -238,6 +238,7 @@
     })();
     try{return await modelPromise;}finally{modelPromise=null;}
   }
+  let reader=null;
   const panel = document.createElement('div');
   panel.id = 'lf-local-translator';
   panel.setAttribute('translate','no');
@@ -304,7 +305,7 @@
   refreshCorrections();correctionList.onchange=()=>{const pair=correctionList.value===''?null:custom.corrections[Number(correctionList.value)];if(pair){ [correctionSource.value,correctionOutput.value]=pair; }};
   correctionSave.onclick=()=>{try{const map=new Map(custom.corrections);map.set(correctionSource.value.trim(),correctionOutput.value.trim());custom.corrections=validPairs([...map]);refreshCorrections();changedCustom();}catch(e){message(e.message);}};
   correctionDelete.onclick=()=>{if(correctionList.value===''){ return; }custom.corrections.splice(Number(correctionList.value),1);refreshCorrections();correctionSource.value=correctionOutput.value='';changedCustom();};
-  function editCorrection(raw,output){settings.collapsed=false;applyCollapse();saveSettings();settingsPanel.style.display='block';correctionBox.open=true;correctionSource.value=raw;correctionOutput.value=output;correctionOutput.focus();}
+  function editCorrection(raw,output){if(reader&&reader.box.style.display!=='none'){reader.close();}settings.collapsed=false;applyCollapse();saveSettings();settingsPanel.style.display='block';correctionBox.open=true;correctionSource.value=raw;correctionOutput.value=output;correctionOutput.focus();}
   const backupBox=details('Импорт / экспорт'),exportBtn=btn('Экспорт JSON','secondary'),importBtn=btn('Импорт JSON','secondary'),cacheExport=document.createElement('input');cacheExport.type='checkbox';
   const cacheLabel=document.createElement('label');cacheLabel.style.cssText='display:flex;align-items:center;gap:8px;margin-top:10px;font:12px/1.45 system-ui,sans-serif;color:#475569;';cacheLabel.append(cacheExport,document.createTextNode('Включить кеш (содержит переводы курса)'));const backupActions=document.createElement('div');backupActions.style.cssText='display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;';backupActions.append(exportBtn,importBtn);backupBox.append(cacheLabel,backupActions);
   const fileInput=document.createElement('input');fileInput.type='file';fileInput.accept='.json,application/json';fileInput.hidden=true;backupBox.append(fileInput);
@@ -319,8 +320,8 @@
   const footerActions=document.createElement('div');footerActions.style.cssText='display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;';const clear=btn('Очистить кеш','danger'), closeSettings=btn('Закрыть','secondary');footerActions.append(clear,closeSettings);settingsFooter.append(footerActions);
   clear.addEventListener('click',async()=>{clear.disabled=true;await clearCache();clear.disabled=false;message(cacheError?'Кеш: '+cacheError:'Кеш очищен');});
   closeSettings.onclick=()=>{settingsPanel.style.display='none';applyPosition();};
-  settingsButton.onclick=()=>{settingsPanel.style.display=settingsPanel.style.display==='none'?'block':'none';applyPosition();};
-  function applyCollapse(){status.style.display=settings.collapsed||!status.textContent?'none':'block';controls.style.display=settings.collapsed?'none':'flex';settingsPanel.style.display='none';expand.style.display=settings.collapsed?'block':'none';}
+  settingsButton.onclick=()=>{if(reader&&reader.box.style.display!=='none'){reader.close();}settingsPanel.style.display=settingsPanel.style.display==='none'?'block':'none';applyPosition();};
+  function applyCollapse(){status.style.display=settings.collapsed||!status.textContent?'none':'block';controls.style.display=settings.collapsed?'none':'flex';settingsPanel.style.display='none';if(settings.collapsed&&reader){reader.close();}expand.style.display=settings.collapsed?'block':'none';}
   const expand=btn('☰','secondary');expand.title='Развернуть панель';expand.style.padding='10px 12px';expand.onclick=()=>{settings.collapsed=false;saveSettings();applyCollapse();};
   collapse.onclick=()=>{settings.collapsed=true;saveSettings();applyCollapse();};
   const handle=document.createElement('div');handle.textContent='⠿ Linux Foundation Translator';handle.style.cssText='cursor:grab;touch-action:none;user-select:none;background:rgba(255,255,255,.94);color:#334155;border:1px solid #e2e8f0;border-radius:999px;padding:6px 11px;font:600 11px/1 system-ui,sans-serif;box-shadow:0 6px 18px rgba(15,23,42,.10)';handle.title='Перетащите панель; двойной клик — сброс позиции';
@@ -503,6 +504,7 @@
     clearTimeout(frameIdleTimer);frameIdleTimer=null;epoch++;localPass=false;passOpen=false;for(const w of waiting.values()){clearTimeout(w.timeout);w.reject(new Error('Перевод остановлен'));}waiting.clear();clearTimeout(timer);timer=null;dirty.clear();detachRoots();
   }
   function stop(){
+    if(topLevel&&reader){reader.finish('Перевод изменён. Подготовьте текст заново.');}
     active=false;restoreVersion++;cancelPass();
     for(const [n,r] of originals){if(n.isConnected&&n.data===r.output){n.data=r.raw;}}originals.clear();
     button.textContent='Перевести на русский';moreButton.style.display='none';message('');if(topLevel){broadcast();armModelIdle();}
@@ -511,6 +513,7 @@
   function pruneWorkers(){for(const [id,w] of workers){if(!descendant(w.source)){workers.delete(id);}}}
   function broadcast(){if(topLevel){pruneWorkers();for(const [id,w] of workers){send(w.source,w.origin,stateFor(id));}}}
   function launchPass(){
+    if(reader){reader.finish('Перевод изменён. Подготовьте текст заново.');}
     cancelPass();active=true;passOpen=true;button.textContent='Показать оригинал';moreButton.style.display='block';
     for(const [n,r] of originals){if(!n.isConnected||n.data!==r.output){if(!n.isConnected&&n.data===r.output){n.data=r.raw;}originals.delete(n);}}
     pruneWorkers();for(const w of workers.values()){w.pending=epoch;}
@@ -518,6 +521,156 @@
   }
   function restart(){stop();void start(true);}
   document.addEventListener('visibilitychange',()=>{if(topLevel&&active){broadcast();}if(!paused()){schedule();finishPass();}});
+  // Read-aloud is independent of the translation queue. No observer or polling.
+  const speechLimit=180000, speechBlocks=800;
+  let speechSnapshot=null, speechRequest=null;
+  function splitSpeech(text){
+    const parts=[];let rest=text.trim();
+    while(rest.length>240){
+      const head=rest.slice(0,240);let cut=Math.max(head.lastIndexOf('. '),head.lastIndexOf('! '),head.lastIndexOf('? '));
+      if(cut>=80){cut++;}else{cut=head.lastIndexOf(' ');if(cut<1){cut=240;}}
+      // Do not split a surrogate pair.
+      if(/[\uD800-\uDBFF]$/.test(rest.slice(0,cut))){cut--;}
+      parts.push(rest.slice(0,cut).trim());rest=rest.slice(cut).trim();
+    }
+    if(rest){parts.push(rest);}return parts;
+  }
+  function localVoices(voices,lang){return voices.filter(v=>v.localService===true&&String(v.lang).toLowerCase().split(/[-_]/)[0]===lang);}
+  function speechHash(text){let h=2166136261;for(let i=0;i<text.length;i++){h=Math.imul(h^text.charCodeAt(i),16777619);}return (h>>>0).toString(16);}
+  function clearSpeechMark(){
+    const mark=speechSnapshot?.mark;if(mark){mark.el.style.outline=mark.outline;mark.el.style.outlineOffset=mark.offset;speechSnapshot.mark=null;}
+  }
+  function dropSpeechSnapshot(){clearSpeechMark();speechSnapshot=null;}
+  function markSpeech(token,key,highlight,scroll){
+    if(speechSnapshot?.token!==token){return;}
+    clearSpeechMark();const el=speechSnapshot.elements.get(key);if(!el?.isConnected){return;}
+    if(highlight){speechSnapshot.mark={el,outline:el.style.outline,offset:el.style.outlineOffset};el.style.outline='2px solid #1758aa';el.style.outlineOffset='4px';}
+    if(scroll){el.scrollIntoView({block:'center',behavior:'instant'});}
+  }
+  function collectSpeech(token,lang){
+    dropSpeechSnapshot();const elements=new Map();speechSnapshot={token,elements,mark:null};
+    const blocks=[];let size=0,clipped=false;const seenDocs=new Set();
+    const ignore='nav,header,footer,aside,[role="navigation"],[role="banner"],[role="contentinfo"],button,[role="button"],label,svg';
+    const blockSelector='p,h1,h2,h3,h4,h5,h6,li,blockquote,dt,dd,figcaption,td,th,[role="heading"]';
+    function readRoot(root){
+      let current=null,buffer='';
+      const flush=()=>{const text=buffer.replace(/\s+/g,' ').trim();buffer='';if(!text||!current){return;}if(lang==='ru'&&!/[А-Яа-яЁё]/.test(text)){return;}if(lang==='en'&&!/[A-Za-z]/.test(text)){return;}if(blocks.length>=speechBlocks||size+text.length>speechLimit){clipped=true;return;}const key=String(blocks.length);elements.set(key,current);blocks.push({key,text});size+=text.length;};
+      function visit(n){
+        if(clipped){return;}
+        if(n.nodeType===3){
+          const el=n.parentElement;if(!el){return;}
+          let value=n.data;const rec=originals.get(n);const valid=rec&&n.data===rec.output;
+          if(valid){value=lang==='en'?rec.raw:rec.translation;}
+          const block=el.closest(blockSelector)||el.closest('div,section,article')||el;
+          if(block!==current){flush();current=block;}buffer+=value||'';return;
+        }
+        if(n.nodeType===1){
+          if(excluded(n)||n.matches(ignore)||hiddenContent(n)){return;}
+          if(n.matches('iframe,frame')){flush();current=null;try{const child=n.contentDocument;if(child?.body&&!child.defaultView?.[initialized]){readDoc(child);}}catch(_){}return;}
+          if(n.matches('br')){buffer+=' ';return;}
+          if(n.shadowRoot){flush();current=null;readRoot(n.shadowRoot);return;}
+        }
+        for(const child of n.childNodes){visit(child);}
+      }
+      visit(root);flush();
+    }
+    function readDoc(doc){
+      if(seenDocs.has(doc)||!doc.body){return;}seenDocs.add(doc);
+      const root=doc.querySelector('main,[role="main"],article')||doc.body;readRoot(root);
+    }
+    readDoc(document);return {blocks,clipped,course:/\/scormcontent\//i.test(location.pathname)};
+  }
+  function validSpeechBlocks(value){
+    if(!Array.isArray(value)||value.length>speechBlocks){return null;}let size=0;const out=[];
+    for(const b of value){if(typeof b?.key!=='string'||!/^\d{1,4}$/.test(b.key)||typeof b.text!=='string'||!b.text.trim()){return null;}size+=b.text.length;if(size>speechLimit){return null;}out.push({key:b.key,text:b.text});}return out;
+  }
+  function requestSpeech(lang){
+    if(speechRequest){speechRequest.finish();}
+    const token=crypto.randomUUID(),local=collectSpeech(token,lang);pruneWorkers();
+    const expected=new Map([...workers].slice(0,32)),received=new Map();
+    return new Promise(resolve=>{
+      const finish=()=>{if(speechRequest?.token!==token){return;}clearTimeout(speechRequest.timer);speechRequest=null;const remote=[...expected.keys()].filter(id=>received.has(id)).map(id=>({id,...received.get(id)}));resolve({token,local,remote,requested:[...expected.keys()],missing:expected.size-received.size});};
+      speechRequest={token,expected,received,finish,timer:null};
+      if(!expected.size){finish();return;}
+      speechRequest.timer=setTimeout(finish,1800);
+      for(const [id,w] of expected){send(w.source,w.origin,{type:'speech-collect',frameId:id,token,lang});}
+    });
+  }
+  function createReader(){
+    const synth=window.speechSynthesis,Utterance=window.SpeechSynthesisUtterance;
+    const open=btn('🔊 Озвучить','secondary'),box=document.createElement('div');
+    box.style.cssText='display:none;box-sizing:border-box;width:min(380px,calc(100vw - 36px));padding:12px;max-height:min(calc(100vh - 36px),640px);overflow:auto;background:#fff;color:#0f172a;border:1px solid #e2e8f0;border-radius:14px;box-shadow:0 8px 26px #0f172a26;font:13px/1.4 system-ui,sans-serif;';
+    box.setAttribute('data-lf-reader','');
+    const uiStyle=document.createElement('style');uiStyle.textContent=`
+      #lf-local-translator[data-lf-reader-open] > :not([data-lf-reader]) {display:none!important}
+      #lf-local-translator [data-lf-reader][data-lf-mini] {width:min(300px,calc(100vw - 36px))!important;padding:10px!important;}
+      #lf-local-translator [data-lf-reader][data-lf-mini] [data-lf-reader-detail] {display:none!important}
+      #lf-local-translator [data-lf-reader] label {text-align:left!important;width:auto!important;max-width:none!important;margin:6px 0!important;}
+      #lf-local-translator [data-lf-reader] input[type=checkbox] {appearance:auto!important;position:static!important;display:inline-block!important;width:16px!important;height:16px!important;min-width:16px!important;max-width:16px!important;margin:0!important;padding:0!important;flex:0 0 16px!important;opacity:1!important;}
+      #lf-local-translator [data-lf-reader] input[type=range] {appearance:auto!important;box-sizing:border-box!important;width:100%!important;min-width:0!important;margin:4px 0!important;padding:0!important;}
+      #lf-local-translator [data-lf-reader] button {width:auto!important;min-width:0!important;max-width:100%!important;margin:0!important;white-space:normal!important;letter-spacing:normal!important;text-transform:none!important;}
+      #lf-local-translator [data-lf-reader] [data-lf-transport] {display:grid!important;grid-template-columns:32px minmax(0,1fr) auto 32px;gap:5px!important;margin:6px 0 0!important;}
+      #lf-local-translator [data-lf-reader] [data-lf-transport] button {padding:8px 5px!important;box-shadow:none!important;font-size:12px!important;}
+    `;panel.append(uiStyle);
+    box.setAttribute('aria-label','Озвучивание урока');
+    const head=document.createElement('div');head.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px';
+    const title=document.createElement('strong');title.textContent='Озвучивание';title.style.cssText='font:600 14px/1.3 system-ui;min-width:0';
+    const mini=btn('Свернуть','ghost'),close=btn('×','ghost');close.title='Закрыть и остановить озвучивание';close.setAttribute('aria-label',close.title);mini.style.padding=close.style.padding='5px 8px';head.append(title,mini,close);box.append(head);
+    function detail(el){el.setAttribute('data-lf-reader-detail','');return el;}
+    function setCompact(value){box.toggleAttribute('data-lf-mini',value);mini.textContent=value?'Развернуть':'Свернуть';mini.setAttribute('aria-expanded',String(!value));if(!value){preview.textContent=queue[idx]?.text||'';}else{preview.textContent='';}applyPosition();}
+    mini.onclick=()=>setCompact(!box.hasAttribute('data-lf-mini'));
+    function field(label,values){const l=document.createElement('label');l.style.cssText='display:grid;gap:4px;margin:8px 0;color:#475569';l.append(document.createTextNode(label));const s=document.createElement('select');s.style.cssText='width:100%;min-width:0;border:1px solid #cbd5e1;border-radius:8px;padding:8px;color:#0f172a;background:white;font:13px system-ui';for(const [v,t] of values){s.add(new Option(t,v));}l.append(s);box.append(detail(l));return s;}
+    const lang=field('Язык',[['ru','Русский (перевод)'],['en','English (оригинал)']]);
+    const voice=field('Локальный голос',[]),rate=field('Скорость',[['0.75','0,75×'],['1','1×'],['1.25','1,25×'],['1.5','1,5×'],['1.75','1,75×'],['2','2×']]);rate.value='1';
+    function check(label){const l=document.createElement('label'),c=document.createElement('input');c.type='checkbox';l.style.cssText='display:flex;align-items:center;justify-content:flex-start;gap:8px;margin:6px 0';l.append(c,document.createTextNode(label));box.append(detail(l));return c;}
+    const highlight=check('Подсвечивать абзац'),scroll=check('Прокручивать к абзацу');
+    const info=document.createElement('div');info.setAttribute('role','status');info.style.cssText='color:#475569;margin:10px 0;overflow-wrap:anywhere';box.append(info);
+    const preview=document.createElement('div');preview.style.cssText='display:none;max-height:85px;overflow:auto;background:#f1f5f9;border-radius:9px;padding:9px;margin:8px 0;white-space:pre-wrap;overflow-wrap:anywhere';box.append(detail(preview));
+    const progress=document.createElement('input');progress.type='range';progress.min='0';progress.max='0';progress.value='0';progress.disabled=true;progress.setAttribute('aria-label','Позиция чтения');progress.style.cssText='width:100%;margin:8px 0';box.append(progress);
+    function actions(){const row=document.createElement('div');row.style.cssText='display:flex;flex-wrap:wrap;gap:7px;margin:8px 0';box.append(row);return row;}
+    const prepare=btn('Подготовить урок','secondary'),refresh=btn('Обновить голоса','ghost');detail(actions()).append(prepare,refresh);
+    const prev=btn('⏮','secondary'),play=btn('Читать'),stopBtn=btn('Стоп','secondary'),next=btn('⏭','secondary');prev.title='Предыдущий фрагмент';next.title='Следующий фрагмент';prev.setAttribute('aria-label',prev.title);next.setAttribute('aria-label',next.title);const transport=actions();transport.setAttribute('data-lf-transport','');transport.append(prev,play,stopBtn,next);
+    let queue=[],idx=0,token=null,remoteIds=[],serial=0,utterance=null,mode='idle',fingerprint='',voiceList=[],collecting=false,marked=false;
+    const voiceKey='lf-translator-speech-preferences',positionKey='lf-translator-speech-position';
+    let prefs={};try{prefs=JSON.parse(localStorage.getItem(voiceKey)||'{}')||{};}catch(_){}
+    if(['ru','en'].includes(prefs.lang)){lang.value=prefs.lang;}if([...rate.options].some(o=>o.value===prefs.rate)){rate.value=prefs.rate;}highlight.checked=prefs.highlight===true;scroll.checked=prefs.scroll===true;
+    function savePrefs(){try{localStorage.setItem(voiceKey,JSON.stringify({lang:lang.value,rate:rate.value,voice:voice.value,highlight:highlight.checked,scroll:scroll.checked}));}catch(_){}}
+    function refreshVoices(){const old=voice.value||prefs.voice;voiceList=localVoices(synth?.getVoices()||[],lang.value);voice.replaceChildren();for(const v of voiceList){voice.add(new Option(v.name+' · '+v.lang,v.voiceURI));}if(voiceList.some(v=>v.voiceURI===old)){voice.value=old;}if(!voiceList.length){voice.add(new Option('Нет локального голоса',''));}return voiceList.length;}
+    function savePosition(){if(!fingerprint||!queue.length){return;}try{localStorage.setItem(positionKey,JSON.stringify({fingerprint,index:idx}));}catch(_){}}
+    function mark(entry){if(!token){return;}if(!marked&&(!entry||!highlight.checked&&!scroll.checked)){return;}marked=!!entry&&(highlight.checked||scroll.checked);clearSpeechMark();for(const id of remoteIds){const w=workers.get(id);if(w){send(w.source,w.origin,{type:'speech-mark',frameId:id,token,key:entry?.frame===id?entry.key:null,highlight:highlight.checked,scroll:scroll.checked});}}if(entry?.frame===null){markSpeech(token,entry.key,highlight.checked,scroll.checked);}}
+    function render(note){progress.max=String(Math.max(0,queue.length-1));progress.value=String(idx);progress.disabled=!queue.length||collecting;preview.style.display=queue.length?'block':'none';if(!box.hasAttribute('data-lf-mini')){preview.textContent=queue[idx]?.text||'';}play.textContent=mode==='playing'?'Пауза':mode==='paused'?'Продолжить':'Читать';play.disabled=collecting||!queue.length||!voiceList.length;prev.disabled=next.disabled=!queue.length||collecting;stopBtn.disabled=!queue.length&&!collecting;prepare.disabled=collecting;info.textContent=note||(collecting?'Подготовка текста…':queue.length?`Фрагмент ${idx+1} / ${queue.length}`:'Нажмите «Подготовить урок».');}
+    function cancelAudio(){serial++;if(utterance){synth.cancel();}utterance=null;mode='idle';mark(null);}
+    function release(){savePosition();cancelAudio();if(speechRequest){const req=speechRequest;for(const [id,w] of req.expected){send(w.source,w.origin,{type:'speech-drop',frameId:id,token:req.token});}req.finish();}for(const id of remoteIds){const w=workers.get(id);if(w){send(w.source,w.origin,{type:'speech-drop',frameId:id,token});}}dropSpeechSnapshot();queue=[];remoteIds=[];token=null;idx=0;fingerprint='';collecting=false;}
+    function finish(note){release();render(note);}
+    function speak(){
+      if(!queue.length||!voiceList.length){return;}cancelAudio();const v=voiceList.find(x=>x.voiceURI===voice.value);if(!v||v.localService!==true){render('Выберите локальный голос.');return;}
+      const current=++serial,u=new Utterance(queue[idx].text);utterance=u;u.voice=v;u.lang=v.lang;u.rate=Number(rate.value);mode='playing';mark(queue[idx]);savePosition();render();
+      u.onend=()=>{if(serial!==current){return;}utterance=null;if(idx+1<queue.length){idx++;speak();}else{idx=0;finish('Озвучивание завершено.');}};
+      u.onerror=e=>{if(serial!==current){return;}utterance=null;mode='idle';mark(null);render('Ошибка озвучивания: '+String(e.error||'неизвестно')+'. Нажмите «Читать» для повтора.');};
+      try{synth.speak(u);}catch(e){cancelAudio();render('Не удалось запустить озвучивание: '+e.message);}
+    }
+    async function prepareText(){
+      release();if(!refreshVoices()){render('Нет локального голоса для этого языка. Установите системный голос и обновите список.');return;}
+      collecting=true;const generation=serial;render();
+      let data;try{data=await requestSpeech(lang.value);}catch(e){if(serial===generation){finish('Не удалось собрать текст: '+e.message);}return;}
+      if(serial!==generation){return;}collecting=false;token=data.token;remoteIds=data.requested;
+      const courses=data.remote.filter(x=>x.course);const sources=courses.length?courses:data.remote.some(x=>x.blocks.length)?data.remote:[{id:null,...data.local}];
+      let size=0;let clipped=sources.some(x=>x.clipped);for(const source of sources){for(const b of source.blocks){if(size+b.text.length>speechLimit){clipped=true;break;}size+=b.text.length;for(const text of splitSpeech(b.text)){queue.push({text,key:b.key,frame:source.id});}}}
+      if(!queue.length){finish(lang.value==='ru'?'Нет русского текста. Сначала переведите урок или выберите English.':'Не найден текст для чтения.');return;}
+      fingerprint=speechHash(location.pathname+'|'+location.hash+'|'+lang.value+'|'+queue.map(x=>x.text).join('\n'));
+      try{const p=JSON.parse(localStorage.getItem(positionKey)||'null');if(p?.fingerprint===fingerprint&&Number.isInteger(p.index)){idx=Math.max(0,Math.min(queue.length-1,p.index));}}catch(_){}
+      render(`Готово: ${queue.length} фрагм. Нажмите «Читать».${data.missing?' Не все фреймы ответили.':''}${clipped?' Достигнут лимит текста.':''}`);
+    }
+    open.onclick=()=>{if(box.style.display!=='none'){close.click();return;}if(!synth||!Utterance){message('Web Speech API недоступен.');return;}box.style.display='block';settingsPanel.style.display='none';panel.setAttribute('data-lf-reader-open','');setCompact(false);refreshVoices();render(voiceList.length?'Нажмите «Подготовить урок».':'Нет локального голоса. Установите системный голос и обновите список.');applyPosition();};
+    close.onclick=()=>{finish();box.style.display='none';panel.removeAttribute('data-lf-reader-open');setCompact(false);};
+    prepare.onclick=()=>{void prepareText();};refresh.onclick=()=>{refreshVoices();render(voiceList.length?undefined:'Нет локального голоса для этого языка.');};
+    play.onclick=()=>{if(mode==='playing'){synth.pause();mode='paused';render();}else if(mode==='paused'){synth.resume();mode='playing';render();}else{speak();if(mode==='playing'){setCompact(true);}}};
+    stopBtn.onclick=()=>finish('Озвучивание остановлено.');
+    function seek(i){const was=mode==='playing';cancelAudio();idx=Math.max(0,Math.min(queue.length-1,i));savePosition();render();if(was){speak();}}
+    prev.onclick=()=>seek(idx-1);next.onclick=()=>seek(idx+1);progress.onchange=()=>seek(Number(progress.value));
+    lang.onchange=()=>{finish();refreshVoices();savePrefs();render();};voice.onchange=rate.onchange=()=>{const was=mode==='playing';cancelAudio();savePrefs();render();if(was){speak();}};highlight.onchange=scroll.onchange=()=>{savePrefs();if(mode==='playing'||mode==='paused'){mark(queue[idx]);}};
+    return {open,box,finish,close:()=>close.click(),frameGone:id=>{if(remoteIds.includes(id)||speechRequest?.expected.has(id)){finish('Урок изменился. Подготовьте текст заново.');}}};
+  }
   window.addEventListener('message',async event=>{
     const m=event.data;
     if(!m || m.channel!==channel) { return; }
@@ -526,11 +679,18 @@
       if(m.type==='hello'){
         const old=workers.get(m.frameId);
         if(old&&(old.source!==event.source||old.origin!==event.origin)){ return; }
-        pruneWorkers();for(const [id,w] of workers){if(id!==m.frameId&&w.source===event.source){workers.delete(id);}}
+        pruneWorkers();for(const [id,w] of workers){if(id!==m.frameId&&w.source===event.source){workers.delete(id);reader?.frameGone(id);}}
         workers.set(m.frameId,{source:event.source,origin:event.origin,pending:old?.pending??(active&&(passOpen||settings.dynamic)?epoch:-1)});
         send(event.source,event.origin,stateFor(m.frameId));
       } else if(m.type==='bye'){
-        const w=workers.get(m.frameId);if(w?.source===event.source&&w.origin===event.origin){workers.delete(m.frameId);armModelIdle();}
+        const w=workers.get(m.frameId);if(w?.source===event.source&&w.origin===event.origin){workers.delete(m.frameId);reader?.frameGone(m.frameId);armModelIdle();}
+      } else if(m.type==='speech-data'){
+        const req=speechRequest,w=req?.expected.get(m.frameId),liveWorker=workers.get(m.frameId);
+        if(!req||m.token!==req.token||!w||w.source!==event.source||w.origin!==event.origin||liveWorker?.source!==event.source||liveWorker?.origin!==event.origin||req.received.has(m.frameId)){return;}
+        const blocks=validSpeechBlocks(m.blocks);if(!blocks){return;}
+        req.received.set(m.frameId,{blocks,course:m.course===true,clipped:m.clipped===true});if(req.received.size===req.expected.size){req.finish();}
+      } else if(m.type==='speech-navigation'){
+        const w=workers.get(m.frameId);if(w?.source===event.source&&w.origin===event.origin){reader?.frameGone(m.frameId);}
       } else if(m.type==='busy'||m.type==='done'){
         const w=workers.get(m.frameId);if(w?.source===event.source&&w.origin===event.origin&&m.epoch===epoch){if(m.type==='done'){w.pending=-1;armModelIdle();}else if(active&&settings.dynamic){w.pending=epoch;}}
       } else if(m.type==='edit'){
@@ -551,7 +711,14 @@
       }
     } else {
       if(event.source!==window.top || event.origin!==topOrigin || m.frameId!==frameId) { return; }
-      if(m.type==='state'){
+      if(m.type==='speech-collect'){
+        if(typeof m.token!=='string'||m.token.length>64||!['ru','en'].includes(m.lang)){return;}
+        try{toTop({type:'speech-data',token:m.token,...collectSpeech(m.token,m.lang)});}catch(_){toTop({type:'speech-data',token:m.token,blocks:[],course:false,clipped:false});}
+      }else if(m.type==='speech-mark'){
+        if(speechSnapshot?.token===m.token){markSpeech(m.token,m.key,m.highlight===true,m.scroll===true);}
+      }else if(m.type==='speech-drop'){
+        if(speechSnapshot?.token===m.token){dropSpeechSnapshot();}
+      }else if(m.type==='state'){
         acknowledged=true;clearTimeout(helloTimer);brokerPaused=!!m.paused;
         for(const k of ['dynamic','bilingual','svg','context','priority']){if(typeof m.settings?.[k]==='boolean'){settings[k]=m.settings[k];}}
         if(!m.active){if(active){stop();}remoteEpoch=m.epoch;remoteRestore=m.restoreVersion;return;}
@@ -574,7 +741,8 @@
   });
   if(!topLevel){
     hello();
-    window.addEventListener('pagehide',()=>{clearTimeout(helloTimer);toTop({type:'bye'});});
+    window.addEventListener('pagehide',()=>{dropSpeechSnapshot();clearTimeout(helloTimer);toTop({type:'bye'});});
+    for(const event of ['hashchange','popstate']){window.addEventListener(event,()=>{if(speechSnapshot){dropSpeechSnapshot();toTop({type:'speech-navigation'});}});}
     window.addEventListener('pageshow',e=>{if(e.persisted){reconnect();}});
   }else{
     window.addEventListener('pageshow',e=>{if(e.persisted){broadcast();schedule();}});
@@ -594,6 +762,7 @@
     finally{button.disabled=false;starting=false;armModelIdle();}
   }
   button.addEventListener('click',()=>{if(active){stop();return;}void start(true);});
+  if(topLevel){reader=createReader();controls.prepend(reader.open);panel.insertBefore(reader.box,settingsPanel);window.addEventListener('pagehide',()=>reader.finish());window.addEventListener('hashchange',()=>reader.finish('Урок изменился. Подготовьте текст заново.'));window.addEventListener('popstate',()=>reader.finish('Урок изменился. Подготовьте текст заново.'));}
   if(topLevel&&settings.auto){ void start(false); }
 
 })();

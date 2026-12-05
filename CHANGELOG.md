@@ -2,6 +2,23 @@
 
 Release history reconstructed from the local project versions. No publication dates or GitHub tags are implied.
 
+## [0.8.2]
+- Remove selection-only speech from the player, text collector and SCORM message protocol.
+- Keep full-lesson speech, compact mode, local voices, saved position and translation settings. Rename the preparation button to clarify its purpose.
+
+## [0.8.1]
+- Automatically minimize the read-aloud player on explicit playback start; keep fragment progress and transport controls visible.
+- Expand or minimize without restarting speech, hide the main translator controls while the player is open, and restore them when closing the player.
+- Limit player dimensions, align checkboxes and constrain control widths to reduce interference from course styles.
+- Preserve translation and speech settings, cache and frame protocol. Local mocked Chromium checks cover playback, resizing, minimize/expand and close. Live SCORM and actual audio are not retested.
+
+## [0.8.0]
+- Add on-demand read-aloud via Web Speech API, using explicitly local voices only, with Russian and English, lesson/selection modes, and speed control.
+- Prepare a bounded snapshot of text from supported documents and connected SCORM workers; start audio with an explicit play click. Skip common navigation, code and hidden content.
+- Add pause/resume, previous/next, fragment seek, stop, optional highlighting and scrolling, separate player preferences and last-lesson position storage.
+- Keep translation settings/cache keys and manual mode unchanged. No additional polling, observer, translation model request or network endpoint for read-aloud.
+- Add five automated tests and perform a local Chromium smoke test with mocked speech synthesis. Actual system audio and live cross-origin SCORM remain unverified.
+
 ## [0.7.0]
 - Default to on-demand translation, with independent opt-in automatic startup and dynamic translation.
 - Migrate previous settings while resetting automatic startup and dynamic mode to off; preserve the glossary, corrections, and cache.

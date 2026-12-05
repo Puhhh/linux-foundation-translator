@@ -39,7 +39,7 @@ function helpers(model = async text => text, stored = {}, legacy = false) {
 
 test('userscript metadata version and scope', () => {
   const pkg = JSON.parse(readFileSync(join(__dirname, '..', 'package.json'), 'utf8'));
-  assert.match(source, /\/\/ @version\s+0\.7\.0\b/);
+  assert.match(source, /\/\/ @version\s+0\.8\.2\b/);
   assert.equal(source.match(/\/\/ @version\s+(\S+)/)[1], pkg.version);
   assert.match(source, /\/\/ @grant\s+none/);
   const h = helpers();
