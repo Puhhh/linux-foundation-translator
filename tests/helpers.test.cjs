@@ -37,11 +37,14 @@ function helpers(model = async text => text, stored = {}, legacy = false) {
   return window.helpers;
 }
 
-test('userscript metadata version and scope', () => {
+test('userscript metadata version, update URLs and scope', () => {
   const pkg = JSON.parse(readFileSync(join(__dirname, '..', 'package.json'), 'utf8'));
-  assert.match(source, /\/\/ @version\s+0\.8\.2\b/);
-  assert.equal(source.match(/\/\/ @version\s+(\S+)/)[1], pkg.version);
-  assert.match(source, /\/\/ @grant\s+none/);
+  const header = source.slice(0, source.indexOf('// ==/UserScript=='));
+  const updateSource = 'https://raw.githubusercontent.com/Puhhh/linux-foundation-translator/main/linux-foundation-translator.user.js';
+  assert.equal(header.match(/^\/\/ @version[ \t]+(\S+)$/m)?.[1], pkg.version);
+  assert.equal(header.match(/^\/\/ @updateURL[ \t]+(\S+)$/m)?.[1], updateSource);
+  assert.equal(header.match(/^\/\/ @downloadURL[ \t]+(\S+)$/m)?.[1], updateSource);
+  assert.match(header, /\/\/ @grant\s+none/);
   const h = helpers();
   assert.equal(h.isLF('training.linuxfoundation.org'), true);
   assert.equal(h.isLF('linuxfoundation.org.example.com'), false);
