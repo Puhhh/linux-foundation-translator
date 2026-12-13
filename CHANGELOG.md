@@ -2,6 +2,10 @@
 
 Release history reconstructed from the local project versions. No publication dates or GitHub tags are implied.
 
+## [0.8.3]
+- Enable update checks and downloads through Tampermonkey using the canonical GitHub Raw URL.
+- Document manual update checks and migration from earlier manual installs.
+
 ## [0.8.2]
 - Remove selection-only speech from the player, text collector and SCORM message protocol.
 - Keep full-lesson speech, compact mode, local voices, saved position and translation settings. Rename the preparation button to clarify its purpose.

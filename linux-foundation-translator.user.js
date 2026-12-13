@@ -1,7 +1,9 @@
 // ==UserScript==
 // @name         Linux Foundation Auto Translator
 // @namespace    local.lf.translator
-// @version      0.8.2
+// @version      0.8.3
+// @updateURL    https://raw.githubusercontent.com/Puhhh/linux-foundation-translator/main/linux-foundation-translator.user.js
+// @downloadURL  https://raw.githubusercontent.com/Puhhh/linux-foundation-translator/main/linux-foundation-translator.user.js
 // @description  Local EN -> RU, SCORM, contextual translation, custom glossary, backup and local read-aloud
 // @match        https://linuxfoundation.org/*
 // @match        https://*.linuxfoundation.org/*
